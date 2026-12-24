@@ -1,0 +1,14 @@
+# peiwan 数据库配置模板
+# 用法：复制本文件到 WebContent/WEB-INF/classes/db.properties 并按本机情况修改。
+# 优先级：环境变量 DB_URL / DB_USER / DB_PASS  >  本文件  >  DBUtil 内置默认值
+# 注意：本模板只放占位值，真实密码不要提交到仓库（db.properties 已在 .gitignore 中忽略）。
+
+# 数据库连接串（MySQL 8，库名 peiwan，utf8mb4，东八区）
+db.url=jdbc:mysql://localhost:3306/peiwan?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+# 数据库账号
+db.user=peiwan_app
+# 数据库密码（占位，请填写本机实际值）
+db.password=CHANGE_ME
+
+# 说明：Tomcat 端口（8080）在 conf/server.xml 的 <Connector port="8080"> 中配置；
+# 上下文路径（/peiwan）由部署的 WAR 文件名决定，均不在代码中写死。
