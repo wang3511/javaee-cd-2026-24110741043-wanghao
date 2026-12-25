@@ -34,7 +34,7 @@ JavaEE8 课程项目：玩家浏览陪玩、下单，陪玩接单与完成，玩
 6. 玩家评价：仅 `FINISHED` 可评价，一单一评，1~5 星
 7. **打赏**：订单完成后玩家可在详情页打赏（1~500 元），金额实时从玩家余额转入陪玩余额，累计到 `tip_amount`
 8. **结算**：独立结算页 `/order/settle`，展示订单金额、打赏（已实时到账不重复计入）、结算前/后余额；仅 `EVALUATED` 且为接单陪玩本人可确认，订单置 `SETTLED`
-9. 撤销未接单订单（已付款金额原路退回余额）、健康检查 `/health`
+9. 撤销未接单订单（状态置 `CANCELLED` 并写 `cancel_time` 留痕，已付款金额原路退回余额）、健康检查 `/health`
 
 ### 三条资金链路（互不重复扣款）
 
@@ -47,7 +47,7 @@ JavaEE8 课程项目：玩家浏览陪玩、下单，陪玩接单与完成，玩
 ## 业务实体与状态流转
 
 - `User`：玩家 `PLAYER` 与陪玩 `PEIWAN` 共用 `user` 表，`role` 区分，`balance` 为演示余额
-- `GameOrder`：订单，状态 `PENDING → TAKEN → FINISHED → EVALUATED → SETTLED`；
+- `GameOrder`：订单，状态 `PENDING → TAKEN → FINISHED → EVALUATED → SETTLED`，另有撤销分支 `PENDING → CANCELLED`（终态，写 `cancel_time`）；
   付款相关字段 `pay_time`（为空即待付款）、`pay_channel`（`BALANCE / WECHAT / ALIPAY`），打赏字段 `tip_amount`、`tip_time`
 - `Evaluation`：评价，`order_id` 唯一约束保证一单一评
 
@@ -118,3 +118,19 @@ copy peiwan.war %CATALINA_HOME%\webapps\ && %CATALINA_HOME%\bin\startup.bat
 - 全仓库 `import` 只允许 `javax.servlet.*`、`javax.servlet.jsp.*`
 - `web.xml` 固定 `version="4.0"`
 - 不得引入 Tomcat10+、JakartaEE 依赖或 SpringBoot 体系
+
+## 按课程评语整改记录（V1.1，2026-12-25）
+
+第一版提交后收到 5 条评语意见，逐条处理如下：
+
+| 评语意见 | 处理方式 | 证据位置 |
+| --- | --- | --- |
+| 需求文档功能表缺 F11 结算 | F11 实际存在，补一张「需求编号 ↔ README 核心功能」对照表，并标注 F11 对应 README 第 8 条「结算」 | `需求文档.md` 3.1 节 |
+| 架构文档写 21 个 Servlet，可能与代码不一致 | 逐个列出 21 个 Servlet 的文件名、映射路径与职责，并给出统计口径与复核命令 | `架构与数据库文档.md` 4.1 节 |
+| `schema.sql` 的 `game_order.status` 缺 `CANCELLED`，与「撤销未接单订单」不匹配 | 撤销由「物理删除」改为「软删除」：新增 `CANCELLED` 终态与 `cancel_time` 字段，`OrderDao.cancel()` 改置状态并退款；陪玩侧列表与计数排除 `CANCELLED`；付款入口拒绝已撤销订单 | `schema.sql`、`OrderDao.cancel()`、`OrderDao.pay()`、`order-my.jsp`、`order-detail.jsp` |
+| 提交信息 14% 不规范（如 `fix bug`） | 自本次起统一「模块: 动作描述」格式；历史提交不做重写（重写会破坏已建立的提交快照引用） | 本次 `git log` |
+| `AI_LOG.md` 阶段二核对缺具体文件路径 | 阶段二补上具体文件与方法名，并新增「阶段五：按评语整改」记录 | `AI_LOG.md` |
+
+配套自测（本机 Tomcat 9.0.122 + MySQL 8.0.46）：`javac` 全量编译 31 个类通过；实测「未付款撤销」「已付款撤销退款」「已撤销订单再次付款被拦截」「陪玩列表不含已撤销单」四项均符合预期，详见 `需求文档.md` 第 7 节用例表。
+
+已有旧库升级：执行 `schema.sql` 末尾注释里的 `ALTER TABLE game_order ADD COLUMN cancel_time DATETIME NULL AFTER finish_time;` 即可，`status` 是 `VARCHAR` 不是 `ENUM`，新增取值不需要改表结构。
