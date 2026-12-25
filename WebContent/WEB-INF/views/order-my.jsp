@@ -22,10 +22,11 @@
             {"TAKEN", "服务中"},
             {"FINISHED", "待评价"},
             {"EVALUATED", "待结算"},
-            {"SETTLED", "已完成"}
+            {"SETTLED", "已完成"},
+            {"CANCELLED", "已撤销"}
     };
-    String[] statusOf = {"PENDING", "TAKEN", "FINISHED", "EVALUATED", "SETTLED"};
-    String[] labelOf = {"待接单", "服务中", "待评价", "待结算", "已完成"};
+    String[] statusOf = {"PENDING", "TAKEN", "FINISHED", "EVALUATED", "SETTLED", "CANCELLED"};
+    String[] labelOf = {"待接单", "服务中", "待评价", "待结算", "已完成", "已撤销"};
 %>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -41,8 +42,8 @@
     <h1 class="page-title">我的订单</h1>
     <p class="page-sub">共 <%=total%> 笔订单，按状态筛选后每页 5 条。</p>
 
-    <% if (request.getParameter("cancelOk") != null) { %><div class="flash">订单已撤销，记录已删除，未产生扣款。</div><% } %>
-    <% if ("cancelled".equals(msg)) { %><div class="flash">订单已撤销，订单记录已删除，余额未扣减。</div><% } %>
+    <% if (request.getParameter("cancelOk") != null) { %><div class="flash">订单已撤销，状态置为“已撤销”，已付款金额已退回你的余额。</div><% } %>
+    <% if ("cancelled".equals(msg)) { %><div class="flash">订单已撤销，状态置为“已撤销”，已付款金额已退回你的余额。</div><% } %>
     <% if ("nocancel".equals(msg)) { %><div class="flash err">只有“待接单”的订单可以撤销。</div><% } %>
     <% if ("evaluated".equals(msg)) { %><div class="flash">评价已提交，等待陪玩结算收款。</div><% } %>
 
@@ -88,7 +89,7 @@
                             <% } %>
                             <% if ("PENDING".equals(o.getStatus())) { %>
                             <a class="btn btn-cancel btn-sm" href="<%=ctx%>/order/cancel?orderId=<%=o.getId()%>"
-                               onclick="return confirm('确认撤销该订单？撤销后记录删除，不可恢复。')">撤销</a>
+                               onclick="return confirm('确认撤销该订单？撤销后订单状态置为“已撤销”，不可恢复。')">撤销</a>
                             <% } %>
                             <% if ("FINISHED".equals(o.getStatus())) { %>
                             <a class="btn btn-warn btn-sm" href="<%=ctx%>/order/evaluate?orderId=<%=o.getId()%>">去评价</a>
