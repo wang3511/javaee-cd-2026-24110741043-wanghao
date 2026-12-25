@@ -54,10 +54,10 @@ public class OrderDao {
         return updateById(sql, orderId);
     }
 
-    /** 玩家撤销订单:仅允许撤销自己名下还没被接单的订单,已付款的金额原路退回余额 */
+    /** 玩家撤销订单:仅允许撤销自己名下还没被接单的订单,订单置 CANCELLED 留痕,已付款的金额原路退回余额 */
     public boolean cancel(Integer orderId, Integer playerId) {
         String sel = "SELECT amount, pay_time FROM game_order WHERE id=? AND player_id=? AND status='PENDING' FOR UPDATE";
-        String del = "DELETE FROM game_order WHERE id=?";
+        String upd = "UPDATE game_order SET status='CANCELLED', cancel_time=NOW() WHERE id=? AND status='PENDING'";
         String back = "UPDATE user SET balance = balance + ? WHERE id=?";
         Connection conn = null;
         try {
@@ -77,9 +77,12 @@ public class OrderDao {
                     paid = rs.getTimestamp("pay_time") != null;
                 }
             }
-            try (PreparedStatement ps = conn.prepareStatement(del)) {
+            try (PreparedStatement ps = conn.prepareStatement(upd)) {
                 ps.setInt(1, orderId);
-                ps.executeUpdate();
+                if (ps.executeUpdate() != 1) {
+                    conn.rollback();
+                    return false;
+                }
             }
             if (paid) {
                 try (PreparedStatement ps = conn.prepareStatement(back)) {
@@ -102,10 +105,10 @@ public class OrderDao {
     /** 玩家付款:扣减玩家余额并记录付款时间与支付方式,返回 ok / notfound / noperm / paid / balance / error */
     public String pay(Integer orderId, Integer playerId, String channel) {
         String ch = "WECHAT".equals(channel) || "ALIPAY".equals(channel) ? channel : "BALANCE";
-        String selOrder = "SELECT player_id, amount, pay_time FROM game_order WHERE id=? FOR UPDATE";
+        String selOrder = "SELECT player_id, amount, pay_time, status FROM game_order WHERE id=? FOR UPDATE";
         String selBalance = "SELECT balance FROM user WHERE id=? FOR UPDATE";
         String subBalance = "UPDATE user SET balance = balance - ? WHERE id=?";
-        String markPaid = "UPDATE game_order SET pay_time=NOW(), pay_channel=? WHERE id=? AND pay_time IS NULL";
+        String markPaid = "UPDATE game_order SET pay_time=NOW(), pay_channel=? WHERE id=? AND pay_time IS NULL AND status='PENDING'";
         Connection conn = null;
         try {
             conn = DBUtil.getConnection();
@@ -113,6 +116,7 @@ public class OrderDao {
             Integer ownerId;
             double amount;
             boolean paid;
+            String status;
             try (PreparedStatement ps = conn.prepareStatement(selOrder)) {
                 ps.setInt(1, orderId);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -123,17 +127,26 @@ public class OrderDao {
                     ownerId = rs.getInt("player_id");
                     amount = rs.getDouble("amount");
                     paid = rs.getTimestamp("pay_time") != null;
+                    status = rs.getString("status");
                 }
             }
             if (!ownerId.equals(playerId)) {
                 conn.rollback();
                 return "noperm";
             }
+            // 已撤销的订单不允许再付款,避免把钱打进一张作废的单子
+            if ("CANCELLED".equals(status)) {
+                conn.rollback();
+                return "status";
+            }
             if (paid) {
                 conn.rollback();
                 return "paid";
             }
-            double balance;
+            if (!"PENDING".equals(status)) {
+                conn.rollback();
+                return "status";
+            }            double balance;
             try (PreparedStatement ps = conn.prepareStatement(selBalance)) {
                 ps.setInt(1, playerId);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -317,7 +330,7 @@ public class OrderDao {
                 "FROM game_order o " +
                 "LEFT JOIN user p ON o.player_id=p.id " +
                 "LEFT JOIN user w ON o.peiwan_id=w.id " +
-                "WHERE o.peiwan_id=? AND o.status<>'PENDING' ORDER BY o.id DESC";
+                "WHERE o.peiwan_id=? AND o.status NOT IN ('PENDING','CANCELLED') ORDER BY o.id DESC";
         return queryList(sql, peiwanId);
     }
 
@@ -388,7 +401,7 @@ public class OrderDao {
 
     /** 陪玩接单数量(不含待接单),status 为空表示全部 */
     public int countByPeiwan(Integer peiwanId, String status) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM game_order o WHERE o.peiwan_id=? AND o.status<>'PENDING'");
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM game_order o WHERE o.peiwan_id=? AND o.status NOT IN ('PENDING','CANCELLED')");
         List<Object> params = new ArrayList<>();
         params.add(peiwanId);
         appendStatus(sql, params, status);
@@ -397,7 +410,7 @@ public class OrderDao {
 
     /** 陪玩接单分页查询 */
     public List<GameOrder> pageByPeiwan(Integer peiwanId, String status, int offset, int limit) {
-        StringBuilder sql = new StringBuilder(SELECT_BASE + "WHERE o.peiwan_id=? AND o.status<>'PENDING'");
+        StringBuilder sql = new StringBuilder(SELECT_BASE + "WHERE o.peiwan_id=? AND o.status NOT IN ('PENDING','CANCELLED')");
         List<Object> params = new ArrayList<>();
         params.add(peiwanId);
         appendStatus(sql, params, status);
@@ -447,7 +460,7 @@ public class OrderDao {
     }
 
     private int[] countStatus(String sql, Integer ownerId) {
-        int[] counts = new int[5];  // PENDING, TAKEN, FINISHED, EVALUATED, SETTLED
+        int[] counts = new int[6];  // PENDING, TAKEN, FINISHED, EVALUATED, SETTLED, CANCELLED
         try (Connection conn = DBUtil.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, ownerId);
@@ -460,6 +473,7 @@ public class OrderDao {
                     else if ("FINISHED".equals(st)) counts[2] = c;
                     else if ("EVALUATED".equals(st)) counts[3] = c;
                     else if ("SETTLED".equals(st)) counts[4] = c;
+                    else if ("CANCELLED".equals(st)) counts[5] = c;
                 }
             }
         } catch (SQLException e) {
