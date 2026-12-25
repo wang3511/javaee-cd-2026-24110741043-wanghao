@@ -58,8 +58,9 @@ src/com/peiwan/                        # 共 31 个 Java 源文件
 ├── entity/   User.java  GameOrder.java  Evaluation.java
 ├── util/     DBUtil.java          # 连接获取，支持环境变量/配置文件外置
 ├── dao/      UserDao.java  OrderDao.java  EvaluationDao.java
-├── filter/   EncodingFilter.java  AuthFilter.java
+├── filter/   2 个 Filter：EncodingFilter.java  AuthFilter.java
 └── servlet/  21 个 Servlet（登录注册、陪玩、订单、付款 PayServlet、打赏 TipServlet、结算 SettleServlet、健康检查）
+             注意：21 个 Servlet + 2 个 Filter = 23 个参与请求链路的 Web 组件，「23 个文件」即此合计
 WebContent/
 ├── index.jsp
 ├── css/app.css
@@ -134,3 +135,19 @@ copy peiwan.war %CATALINA_HOME%\webapps\ && %CATALINA_HOME%\bin\startup.bat
 配套自测（本机 Tomcat 9.0.122 + MySQL 8.0.46）：`javac` 全量编译 31 个类通过；实测「未付款撤销」「已付款撤销退款」「已撤销订单再次付款被拦截」「陪玩列表不含已撤销单」四项均符合预期，详见 `需求文档.md` 第 7 节用例表。
 
 已有旧库升级：执行 `schema.sql` 末尾注释里的 `ALTER TABLE game_order ADD COLUMN cancel_time DATETIME NULL AFTER finish_time;` 即可，`status` 是 `VARCHAR` 不是 `ENUM`，新增取值不需要改表结构。
+
+## 按第二轮评语整改记录（V1.2，2026-12-25）
+
+第二版评语提出 6 条问题与 3 条资金事务检查方向，逐条处理如下：
+
+| 评语意见 | 处理方式 | 证据位置 |
+| --- | --- | --- |
+| F10 打赏缺金额范围 | 补「单次 1~500 元、且不超过余额」；代码 `OrderDao.tip()` 首行即 `if (amount <= 0 \|\| amount > 500) return "amount";`，文档与实现一致 | `需求文档.md` 3.1 节 F10、第 5 章资金规则；`OrderDao.tip()` |
+| Servlet 23 个与文档 21 个不一致 | 实测 21 个 Servlet + 2 个 Filter = 23 个 Web 组件，数字都对但不是一件事；新增统计口径表、把 Filter 单列成 4.2 节，并在本 README 目录树注明 | `架构与数据库文档.md` 第 2 章、4.1 / 4.2 节 |
+| `schema.sql` 的 `status` 缺 `EVALUATED` | 该值原本即可写入（`VARCHAR`）；本轮把它写进字段注释，并加 `CONSTRAINT chk_game_order_status CHECK (status IN ('PENDING','TAKEN','FINISHED','EVALUATED','SETTLED','CANCELLED'))` 固化 6 个合法取值 | `schema.sql` `game_order` 建表语句 |
+| 提交信息仍需按「模块: 动作」 | 本轮 7 条提交全部按「模块: 动作描述」写，例如「数据库: 为订单状态加 CHECK 约束」 | 本轮 `git log` |
+| `AI_LOG` 缺事务模板的并发验证过程 | 阶段二补两线程并发付款/结算、余额不足回滚三组实测的脚本做法、返回码与余额前后值；新增阶段六 | `AI_LOG.md` 阶段二第 5 条、阶段六 |
+| `DEPLOY.md` 缺 Tomcat 9 下载入口 | 新增 1.1 节，给官方 `download-90.cgi` 与 `archive.apache.org` 固定版本两个入口及三步版本核对；顺带把 `git clone` 地址改为本仓库 | `DEPLOY.md` 1.1 节、第 2 章 |
+| 资金事务完整性（状态与余额是否同步） | 付款/打赏/结算/撤销四类操作都在同一 `Connection` 上提交或整体回滚；实测并发付款只扣一次、并发结算只入账一次、余额不足付款无任何写入 | `架构与数据库文档.md` 6.1 / 6.2 节 |
+
+验收用例从 16 项扩到 20 项（新增并发付款、并发结算、余额不足回滚），实测全部通过，详见 `需求文档.md` 第 7 节。
