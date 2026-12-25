@@ -53,6 +53,8 @@
     <div class="flash">付款成功，已通知陪玩接单。</div>
     <% } else if ("pay_paid".equals(msg)) { %>
     <div class="flash">该订单已经付过款了，无需重复支付。</div>
+    <% } else if ("pay_status".equals(msg)) { %>
+    <div class="flash err">该订单已撤销或不在待付款状态，不能再付款。</div>
     <% } else if ("pay_balance".equals(msg)) { %>
     <div class="flash err">余额不足，付款失败。请确认账户余额后再试。</div>
     <% } else if ("pay_noperm".equals(msg)) { %>
@@ -193,12 +195,12 @@
                 <strong>可用操作</strong>
                 <div class="actions" style="margin-top:10px">
                     <% boolean any = false; %>
-                    <% if (playerSide && !paid) { any = true; %>
+                    <% if (playerSide && !paid && !"CANCELLED".equals(st)) { any = true; %>
                     <a class="btn btn-warn" href="<%=ctx%>/order/pay?orderId=<%=o.getId()%>">去付款 ¥<%=money(o.getAmount())%></a>
                     <% } %>
                     <% if (playerSide && "PENDING".equals(st)) { any = true; %>
                     <a class="btn btn-cancel" href="<%=ctx%>/order/cancel?orderId=<%=o.getId()%>"
-                       onclick="return confirm('确认撤销该订单？<%=paid ? "已付金额会退回你的余额，" : ""%>撤销后记录删除，不可恢复。')">撤销订单</a>
+                       onclick="return confirm('确认撤销该订单？<%=paid ? "已付金额会退回你的余额，" : ""%>撤销后状态置为“已撤销”，不可恢复。')">撤销订单</a>
                     <% } %>
                     <% if (playerSide && "FINISHED".equals(st)) { any = true; %>
                     <a class="btn btn-warn" href="<%=ctx%>/order/evaluate?orderId=<%=o.getId()%>">去评价</a>
