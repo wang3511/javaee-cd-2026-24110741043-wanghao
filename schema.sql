@@ -27,10 +27,11 @@ CREATE TABLE game_order (
     game VARCHAR(50) NOT NULL,             -- 游戏名称
     hours INT NOT NULL,                    -- 陪玩时长(小时)
     amount DECIMAL(10,2) NOT NULL,         -- 订单金额
-    status VARCHAR(20) NOT NULL,           -- PENDING待接单 / TAKEN已接单 / FINISHED已完成 / EVALUATED已评价 / SETTLED已结算
+    status VARCHAR(20) NOT NULL,           -- PENDING待接单 / TAKEN已接单 / FINISHED已完成 / EVALUATED已评价 / SETTLED已结算 / CANCELLED已撤销
     create_time DATETIME,
     take_time DATETIME,
     finish_time DATETIME,
+    cancel_time DATETIME,                  -- 玩家撤销订单的时间(状态置 CANCELLED 时写入)
     pay_time DATETIME,                     -- 玩家付款时间,为空表示待付款
     pay_channel VARCHAR(20),               -- 支付方式:BALANCE余额 / WECHAT微信(模拟) / ALIPAY支付宝(模拟)
     tip_amount DECIMAL(10,2) NOT NULL DEFAULT 0,  -- 玩家累计打赏金额
@@ -46,6 +47,10 @@ CREATE TABLE game_order (
 --   ADD COLUMN tip_amount DECIMAL(10,2) NOT NULL DEFAULT 0 AFTER pay_channel,
 --   ADD COLUMN tip_time DATETIME NULL AFTER tip_amount;
 -- UPDATE game_order SET pay_time = create_time WHERE pay_time IS NULL;
+
+-- 撤销改为软删除(status=CANCELLED 留痕)升级脚本(老库执行一次即可)
+-- ALTER TABLE game_order ADD COLUMN cancel_time DATETIME NULL AFTER finish_time;
+-- 说明:status 是 VARCHAR 不是 ENUM,新增 CANCELLED 取值无需改表结构,只补 cancel_time 即可
 
 -- 评价表
 CREATE TABLE evaluation (
