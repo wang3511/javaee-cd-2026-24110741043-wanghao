@@ -120,6 +120,7 @@ public class GameOrder {
             case "FINISHED":  return "已完成";
             case "EVALUATED": return "已评价";
             case "SETTLED":   return "已结算";
+            case "CANCELLED": return "已撤销";
             default:          return status;
         }
     }
