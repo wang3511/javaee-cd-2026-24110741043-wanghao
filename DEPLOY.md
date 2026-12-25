@@ -25,13 +25,28 @@ echo %CATALINA_HOME%
 mysql --version
 ```
 
+### 1.1 Tomcat 9 下载与版本核对
+
+必须装 **9.0.x**，官方入口（两个地址都指向 Apache 官方站点）：
+
+| 用途 | 地址 | 说明 |
+|---|---|---|
+| 取当前最新的 9.0.x | https://tomcat.apache.org/download-90.cgi | 页面里 `Binary Distributions → Core`，Windows 选 `apache-tomcat-9.0.xx-windows-x64.zip`，其他系统选 `tar.gz` |
+| 固定到某个历史版本 | https://archive.apache.org/dist/tomcat/tomcat-9/ | 按版本号进目录，例如本项目的 9.0.122 在 `v9.0.122/bin/` 下，取 `apache-tomcat-9.0.122.zip` |
+
+下载后核对三件事，避免「版本不对导致 404」重现：
+
+1. 解压目录里存在 `lib/servlet-api.jar`（这是 `javax.servlet` 的来源，Tomcat 10 起改名为 `jakarta.servlet`，没有这个文件就是拿错了版本）；
+2. `bin/version.bat` 输出 `Server version: Apache Tomcat/9.0.x`；
+3. `CATALINA_HOME` 指向这个解压目录本身（不是它的上级目录，也不要指向 IDE 自带的 Tomcat）。Windows 环境变量里若已存在旧的 `CATALINA_HOME`（例如指向 10.1.x），必须在「系统属性 → 环境变量」里改掉或临时覆盖：`set CATALINA_HOME=D:\apache-tomcat-9.0.122`。
+
 ---
 
 ## 2. 获取代码
 
 ```
-git clone https://github.com/wang3511/java-.git
-cd java-
+git clone https://github.com/wang3511/javaee-cd-2026-24110741043-wanghao.git
+cd javaee-cd-2026-24110741043-wanghao
 ```
 
 默认分支 `main`。仓库根目录应有：`src/`、`WebContent/`、`schema.sql`、`build-war.bat`、`DEPLOY.md`。
