@@ -26,10 +26,11 @@
   - 生成 `PayServlet` + `order-pay.jsp`、`TipServlet`、`SettleServlet`（GET 渲染预览页、POST 执行入账）+ `order-settle.jsp` 的代码草稿；
   - 给出统一的事务模板：`setAutoCommit(false)` → `SELECT ... FOR UPDATE` 锁订单行 → 锁用户行 → 校验 → 更新提交；
   - 补充 `CancelOrderServlet` 的退款逻辑与 `order_detail`/`order_my` 页面的入口按钮。
-- **我的核对**：在 IDEA + Tomcat 9 中实际运行，用两个账号（player / pw01）走完整流程；发现并修正了以下问题：
-  1. 系统环境变量 `CATALINA_HOME` 指向 Tomcat 10.1.55 时启动 404 —— 改用 Tomcat 9.0.122；
-  2. 余额未同步导致页面显示的余额滞后 —— 提交后重新查询用户并刷新 session；
-  3. 结算页原先只有 POST 没有页面 —— 改为 GET 渲染确认页、POST 执行，符合「每一步有独立页面」的要求。
+- **我的核对**：在 IDEA + Tomcat 9 中实际运行，用两个账号（player / pw01）走完整流程；发现并修正了以下问题（含具体修改位置）：
+  1. 系统环境变量 `CATALINA_HOME` 指向 Tomcat 10.1.55 时启动 404 —— 改用 `Tomcat 9.0.122`，并把这一约束写进 `DEPLOY.md` 与 `README.md`「技术栈」表；
+  2. 余额未同步导致页面显示的余额滞后 —— 在 `src/com/peiwan/servlet/PayServlet.java` 的 `doPost()`、`src/com/peiwan/servlet/TipServlet.java`、`src/com/peiwan/servlet/SettleServlet.java` 的入账分支、`src/com/peiwan/servlet/CancelOrderServlet.java` 的 `doGet()` 中，提交后用 `UserDao.findById()` 重新查询并覆盖 session 里的 `loginUser`；
+  3. 结算页原先只有 POST 没有页面 —— 在 `src/com/peiwan/servlet/SettleServlet.java` 拆成 `doGet()` 渲染 `WebContent/WEB-INF/views/order-settle.jsp` 预览、`doPost()` 执行入账，符合「每一步有独立页面」的要求；
+  4. 资金环节的并发控制统一收敛到 DAO 层：`src/com/peiwan/dao/OrderDao.java` 的 `pay()`、`tip()`、`settle()`、`cancel()` 四个方法都用「关闭自动提交 → `SELECT ... FOR UPDATE` → 校验 → 更新 → 提交」同一模板。
 
 ### 阶段三：测试
 
@@ -40,6 +41,16 @@
 
 - **AI 承担**：按项目实际代码与库表整理《需求文档》《架构与数据库文档》与系统说明书（Word）、答辩幻灯片（PPT）初稿。
 - **我的核对**：核对文档中的类名、页面 URL、字段名、状态取值与代码一致；删去与实现不符的描述；确认说明书的目录、编号、表格样式符合课程要求。
+
+### 阶段五：按课程评语整改（2026-12-25）
+
+- **收到的意见**：需求文档功能表缺 F11 结算；架构文档 Servlet 数量待核对；`schema.sql` 缺 `CANCELLED` 状态；提交信息不规范；AI_LOG 阶段二缺具体文件路径。
+- **AI 承担**：核对代码与文档的实际差异（Servlet 实际 21 个、`schema.sql` 的 `status` 为 `VARCHAR` 非 `ENUM`），给出「撤销改软删除」的改造方案与改动清单，并按「模块: 动作描述」重写本次提交信息。
+- **我的核对**：
+  1. `需求文档.md` 补 3.1 节功能编号对照表，确认 F11 结算对应 README 第 8 条；
+  2. `架构与数据库文档.md` 补 4.1 节 21 个 Servlet 清单，与 `src/com/peiwan/servlet/` 文件数一致；
+  3. `schema.sql` 增加 `cancel_time` 与 `CANCELLED` 取值说明，`src/com/peiwan/dao/OrderDao.java` 的 `cancel()` 改为置 `CANCELLED` 并退款，`pay()` 增加状态判定，`order-my.jsp`/`order-detail.jsp` 同步文案与按钮条件；
+  4. 本机重新构建 `peiwan.war`（2483629 字节）部署到 Tomcat 9.0.122，`javac` 编译 31 个类全部通过；用 player / pw01 / pw02 账号实测四项用例（见 `需求文档.md` 第 7 节）均通过，测试订单已从数据库清理。
 
 ## 需要说明的边界
 
