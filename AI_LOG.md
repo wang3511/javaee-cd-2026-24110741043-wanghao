@@ -31,11 +31,17 @@
   2. 余额未同步导致页面显示的余额滞后 —— 在 `src/com/peiwan/servlet/PayServlet.java` 的 `doPost()`、`src/com/peiwan/servlet/TipServlet.java`、`src/com/peiwan/servlet/SettleServlet.java` 的入账分支、`src/com/peiwan/servlet/CancelOrderServlet.java` 的 `doGet()` 中，提交后用 `UserDao.findById()` 重新查询并覆盖 session 里的 `loginUser`；
   3. 结算页原先只有 POST 没有页面 —— 在 `src/com/peiwan/servlet/SettleServlet.java` 拆成 `doGet()` 渲染 `WebContent/WEB-INF/views/order-settle.jsp` 预览、`doPost()` 执行入账，符合「每一步有独立页面」的要求；
   4. 资金环节的并发控制统一收敛到 DAO 层：`src/com/peiwan/dao/OrderDao.java` 的 `pay()`、`tip()`、`settle()`、`cancel()` 四个方法都用「关闭自动提交 → `SELECT ... FOR UPDATE` → 校验 → 更新 → 提交」同一模板。
+  5. 事务模板的并发验证（AI 给测试脚本，我在本机实际跑）：
+     - 脚本做法：先用 `player/123` 登录拿 `JSESSIONID`，再起两个线程同时 `POST /peiwan/order/pay`（同一 `orderId`、`channel=BALANCE`），服务端两个请求几乎同时进入 `OrderDao.pay()`；请求一结束就用 `mysql` 查 `game_order.pay_time` 与 `user.balance`。
+     - 并发付款结果：一个请求 `302 → …&msg=pay_ok`，另一个 `302 → …&msg=pay_paid`；`pay_time` 只写一次，玩家余额 800.00 → 770.00（30 元订单），只扣一次。说明 `SELECT … FROM game_order WHERE id=? FOR UPDATE` 确实把第二个请求挡在行锁外，第二个进来时状态已非可付款态。
+     - 并发结算结果：把同一订单推进到 `EVALUATED` 后，再用陪玩账号两个线程同时 `POST /peiwan/order/settle`；一个 `…&msg=settle_ok`、另一个 `…&msg=settle_done`，状态只变一次 `EVALUATED → SETTLED`，陪玩余额 170.00 → 200.00，玩家余额不变。
+     - 回滚验证：把玩家余额临时改成 10.00，对 30 元订单发起付款；返回 `302 → …&msg=pay_balance`，`pay_time` 仍为 NULL、状态仍 `PENDING`、余额仍是 10.00，确认校验失败时 `rollback()` 生效、没有部分写入。
+     - 测试后数据已还原：订单回到 `PENDING`，测试评价删除，两个账号余额恢复 800.00 / 170.00。
 
 ### 阶段三：测试
 
-- **AI 承担**：按业务规则列出 14 项端到端用例（正常流程 + 重复付款、未付款接单、越权、超额打赏、重复结算等异常）。
-- **我的核对**：逐条实际调用接口并比对数据库中的余额与状态字段，14 项全部通过；截图保存在本地 `.shots/`（不入库）。
+- **AI 承担**：按业务规则列出 20 项端到端用例（正常流程 + 重复付款、未付款接单、越权、超额打赏、重复结算、并发付款、并发结算、余额不足回滚等异常）。
+- **我的核对**：逐条实际调用接口并比对数据库中的余额与状态字段，20 项全部通过；截图保存在本地 `.shots/`（不入库）。
 
 ### 阶段四：文档与答辩材料
 
@@ -51,6 +57,17 @@
   2. `架构与数据库文档.md` 补 4.1 节 21 个 Servlet 清单，与 `src/com/peiwan/servlet/` 文件数一致；
   3. `schema.sql` 增加 `cancel_time` 与 `CANCELLED` 取值说明，`src/com/peiwan/dao/OrderDao.java` 的 `cancel()` 改为置 `CANCELLED` 并退款，`pay()` 增加状态判定，`order-my.jsp`/`order-detail.jsp` 同步文案与按钮条件；
   4. 本机重新构建 `peiwan.war`（2483629 字节）部署到 Tomcat 9.0.122，`javac` 编译 31 个类全部通过；用 player / pw01 / pw02 账号实测四项用例（见 `需求文档.md` 第 7 节）均通过，测试订单已从数据库清理。
+
+### 阶段六：按第二轮评语整改（2026-12-25）
+
+- **收到的意见**：打赏缺金额范围；Servlet 数量 23 与文档 21 不一致；`schema.sql` 缺 `EVALUATED`；提交信息仍需按「模块: 动作描述」；AI_LOG 缺事务模板的并发验证过程；`DEPLOY.md` 缺 Tomcat 9 下载入口。
+- **AI 承担**：核对三处数字与状态的真相（Servlet 21 + Filter 2 = 23、`status` 实际是可写 6 值的 `VARCHAR`、`OrderDao.tip()` 已限 1~500 元），给出「不改代码、只把口径和约束写死」的方案，并重跑并发与回滚测试补齐证据。
+- **我的核对**：
+  1. `需求文档.md`：F10 补「单次 1~500 元、不得超余额」，第 5 章资金规则打赏行补同口径，第 7 章验收改为 20 项并新增并发付款、并发结算、余额不足回滚三行实测；
+  2. `架构与数据库文档.md`：第 2 章新增统计口径表说明 21 / 2 / 23 各指什么，第 3 章目录树单列 `filter/`，新增 4.2 节两个 Filter 清单，第 6 章补并发与回滚实测表和「状态与余额同步」口径；
+  3. `schema.sql`：`status` 字段注释写清 6 个取值与 `EVALUATED` 是结算唯一前置态，建表语句加 `CONSTRAINT chk_game_order_status CHECK (status IN (...))`；先在临时库 `peiwan_chk` 全量建库验证（6 个合法值均可插入，`WRONG_STATUS` 被 `ERROR 3819` 拦截），再对线上库 `peiwan` 加同名约束；
+  4. `DEPLOY.md`：补 Tomcat 9 官方下载入口与版本说明，改正 `git clone` 地址为新仓库；
+  5. 三组并发/回滚测试在本机 Tomcat 9.0.122 + MySQL 8.0.46 实际跑通（过程见「阶段二」第 5 条），测试数据已还原。
 
 ## 需要说明的边界
 
