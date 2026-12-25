@@ -27,7 +27,14 @@ CREATE TABLE game_order (
     game VARCHAR(50) NOT NULL,             -- 游戏名称
     hours INT NOT NULL,                    -- 陪玩时长(小时)
     amount DECIMAL(10,2) NOT NULL,         -- 订单金额
-    status VARCHAR(20) NOT NULL,           -- PENDING待接单 / TAKEN已接单 / FINISHED已完成 / EVALUATED已评价 / SETTLED已结算 / CANCELLED已撤销
+    status VARCHAR(20) NOT NULL,           -- 业务状态,取值见下方注释与 CHECK 约束
+    -- status 允许的 6 个取值(建表时由 CHECK 约束强制):
+    --   PENDING   待接单
+    --   TAKEN     已接单
+    --   FINISHED  已完成
+    --   EVALUATED 已评价(结算的唯一前置状态,见 README「结算」)
+    --   SETTLED   已结算(终态)
+    --   CANCELLED 已撤销(终态)
     create_time DATETIME,
     take_time DATETIME,
     finish_time DATETIME,
@@ -36,6 +43,7 @@ CREATE TABLE game_order (
     pay_channel VARCHAR(20),               -- 支付方式:BALANCE余额 / WECHAT微信(模拟) / ALIPAY支付宝(模拟)
     tip_amount DECIMAL(10,2) NOT NULL DEFAULT 0,  -- 玩家累计打赏金额
     tip_time DATETIME,                     -- 最近一次打赏时间
+    CONSTRAINT chk_game_order_status CHECK (status IN ('PENDING','TAKEN','FINISHED','EVALUATED','SETTLED','CANCELLED')),
     FOREIGN KEY (player_id) REFERENCES user(id),
     FOREIGN KEY (peiwan_id) REFERENCES user(id)
 );
@@ -51,6 +59,11 @@ CREATE TABLE game_order (
 -- 撤销改为软删除(status=CANCELLED 留痕)升级脚本(老库执行一次即可)
 -- ALTER TABLE game_order ADD COLUMN cancel_time DATETIME NULL AFTER finish_time;
 -- 说明:status 是 VARCHAR 不是 ENUM,新增 CANCELLED 取值无需改表结构,只补 cancel_time 即可
+
+-- status 取值加 CHECK 约束(老库执行一次即可,先跑第 1 条确认没有越界数据)
+-- SELECT DISTINCT status FROM game_order;   -- 结果应只包含 PENDING/TAKEN/FINISHED/EVALUATED/SETTLED/CANCELLED
+-- ALTER TABLE game_order
+--   ADD CONSTRAINT chk_game_order_status CHECK (status IN ('PENDING','TAKEN','FINISHED','EVALUATED','SETTLED','CANCELLED'));
 
 -- 评价表
 CREATE TABLE evaluation (
